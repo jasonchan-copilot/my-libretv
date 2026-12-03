@@ -9,7 +9,7 @@ function login(message = "", status = 401) {
     return new Response(`<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Jason-TV 登入</title>
 <style>body{background:#111827;color:#f9fafb;font:17px system-ui;min-height:90vh;display:grid;place-items:center;margin:0}main{width:min(84vw,380px)}label,input,button{display:block;width:100%;box-sizing:border-box;font:inherit}input,button{padding:12px;margin:8px 0 16px;border:0;border-radius:8px}button{background:#93c5fd;color:#172554;font-weight:bold}p{color:#fda4af}</style>
 <main><h1>Jason-TV</h1><form action="/_jtv/login" method="post"><label for="password">網站密碼</label><input id="password" name="password" type="password" maxlength="256" autocomplete="current-password" required><button>登入</button><p role="status">${message}</p></form></main></html>`, {
-        status, headers: { ...noStore, "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'" }
+        status, headers: { ...noStore, "Referrer-Policy": "same-origin", "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'" }
     });
 }
 async function key(secret) {
@@ -27,14 +27,25 @@ async function validSession(request, url, k) {
 }
 function response(message, status) { return new Response(message, { status, headers: noStore }); }
 async function verifyLogin(request, url, k) {
-    if (request.method !== "POST" || request.headers.get("Origin") !== url.origin ||
-        !request.headers.get("Content-Type")?.toLowerCase().startsWith("application/x-www-form-urlencoded")) {
-        return response("Bad request", 400);
+    const origin = request.headers.get("Origin");
+    if (request.method !== "POST") return response("Use the login form to sign in.", 405);
+    if (request.headers.get("Sec-Fetch-Site") === "cross-site" ||
+        (origin && origin !== "null" && origin !== url.origin)) return response("Open the login form on Jason-TV.", 403);
+    if (!request.body) return response("No login form data received.", 400);
+    const reader = request.body.getReader();
+    const bytes = new Uint8Array(1024);
+    let length = 0;
+    for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        if (length + value.byteLength > bytes.length) {
+            await reader.cancel();
+            return response("Bad request", 400);
+        }
+        bytes.set(value, length);
+        length += value.byteLength;
     }
-    const length = Number(request.headers.get("Content-Length"));
-    if (!Number.isInteger(length) || length < 1 || length > 1024) return response("Bad request", 400);
-    const body = await request.text();
-    if (body.length > 1024) return response("Bad request", 400);
+    const body = new TextDecoder().decode(bytes.subarray(0, length));
     const candidate = new URLSearchParams(body).get("password");
     const check = encoder.encode("Jason-TV password check v1");
     if (!candidate || candidate.length > 256 ||
@@ -62,7 +73,7 @@ export async function onRequest(context) {
     const { request, env } = context;
     const url = new URL(request.url);
     if (url.protocol !== "https:") return response("HTTPS required", 403);
-    if (typeof env.PASSWORD !== "string" || env.PASSWORD.length < 20) return response("Jason-TV is not configured", 503);
+    if (typeof env.PASSWORD !== "string" || env.PASSWORD.length < 16) return response("Jason-TV is not configured", 503);
     const k = await key(env.PASSWORD);
     if (url.pathname === "/_jtv/login") return verifyLogin(request, url, k);
     if (!await validSession(request, url, k)) {
