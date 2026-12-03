@@ -28,12 +28,10 @@ async function validSession(request, url, k) {
 function response(message, status) { return new Response(message, { status, headers: noStore }); }
 async function verifyLogin(request, url, k) {
     const origin = request.headers.get("Origin");
-    const sameOrigin = origin === url.origin || ((!origin || origin === "null") && request.headers.get("Sec-Fetch-Site") === "same-origin");
-    if (request.method !== "POST" || !sameOrigin ||
-        !request.headers.get("Content-Type")?.toLowerCase().startsWith("application/x-www-form-urlencoded")) {
-        return response("Bad request", 400);
-    }
-    if (!request.body) return response("Bad request", 400);
+    if (request.method !== "POST") return response("Use the login form to sign in.", 405);
+    if (request.headers.get("Sec-Fetch-Site") === "cross-site" ||
+        (origin && origin !== "null" && origin !== url.origin)) return response("Open the login form on Jason-TV.", 403);
+    if (!request.body) return response("No login form data received.", 400);
     const reader = request.body.getReader();
     const bytes = new Uint8Array(1024);
     let length = 0;
