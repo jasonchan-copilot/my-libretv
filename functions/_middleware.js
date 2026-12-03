@@ -98,7 +98,7 @@ export async function onRequest(context) {
     headers.set("X-Frame-Options", "DENY");
     const ct = headers.get("Content-Type") || "";
     const patched = asset.ok && request.method === "GET" &&
-        (ct.includes("text/html") || url.pathname === "/js/config.js" || url.pathname === "/js/password.js" || url.pathname === "/manifest.json");
+        (ct.includes("text/html") || url.pathname === "/js/config.js" || url.pathname === "/js/app.js" || url.pathname === "/js/customer_site.js" || url.pathname === "/js/password.js" || url.pathname === "/manifest.json");
     if (!patched) return new Response(asset.body, { status: asset.status, headers });
     let body = await asset.text();
     if (ct.includes("text/html")) {
@@ -110,6 +110,10 @@ export async function onRequest(context) {
         body = body.replace("'https://www.example.com/api.php/provide/vod'", "location.origin + '/_jtv/catalog'")
             .replace("'空内容测试源'", "'開放授權試播'").replace("adult: true", "adult: false")
             .replace("name: 'LibreTV'", "name: 'Jason-TV'");
+    } else if (url.pathname === "/js/app.js") {
+        body = body.replace(/^let selectedAPIs = [^\n]+/m, 'let selectedAPIs = ["testSource"];');
+    } else if (url.pathname === "/js/customer_site.js") {
+        body = "/* Additional sources must be explicitly approved for Jason-TV. */";
     } else if (url.pathname === "/js/password.js") {
         body = body.replace("function isPasswordProtected() {", "function isPasswordProtected() {\n    if (window.__ENV__?.JTV_SESSION) return true;")
             .replace("function isPasswordVerified() {", "function isPasswordVerified() {\n    if (window.__ENV__?.JTV_SESSION) return true;");
