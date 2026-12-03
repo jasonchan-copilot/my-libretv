@@ -1,3 +1,5 @@
+import { buildJasonApp } from "../jtv-app.js";
+
 // Jason-TV: enforce access before static assets and legacy Pages Functions.
 const encoder = new TextEncoder();
 const ttl = 7 * 24 * 60 * 60;
@@ -5,12 +7,15 @@ const cookieName = "__Host-jtv";
 const stream = "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8";
 const noStore = { "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer" };
 
+let appV2;
+function jtvApp() { return appV2 ||= buildJasonApp({esc, noStore, stream, VD_SOURCES}); }
+
 function login(message = "", status = 401) {
     const nonce = crypto.randomUUID().replaceAll("-", "");
-    return new Response(`<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Jason-TV 登入</title>
+    return new Response(`<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Jason-TV 登入</title>${jtvApp().APP_META}
 <style>body{background:#111827;color:#f9fafb;font:17px system-ui;min-height:90vh;display:grid;place-items:center;margin:0}main{width:min(84vw,380px)}label,input,button{display:block;width:100%;box-sizing:border-box;font:inherit}input,button{padding:12px;margin:8px 0 16px;border:0;border-radius:8px}button{background:#93c5fd;color:#172554;font-weight:bold}p{color:#fda4af}.pw-row{display:flex;gap:8px}.pw-row input{min-width:0;flex:1}.pw-row button{width:auto;white-space:nowrap;background:#374151;color:#fff}.pw-row button[hidden]{display:none}</style>
 <main><h1>Jason-TV</h1><form action="/_jtv/login" method="post"><label for="password">網站密碼</label><div class="pw-row"><input id="password" name="password" type="password" maxlength="256" autocomplete="current-password" required><button id="toggle-password" type="button" aria-controls="password" hidden>顯示密碼</button></div><button type="submit">登入</button><p role="status">${message}</p></form></main><script nonce="${nonce}">const field=document.getElementById("password");const toggle=document.getElementById("toggle-password");toggle.hidden=false;toggle.addEventListener("click",()=>{const show=field.type==="password";field.type=show?"text":"password";toggle.textContent=show?"隱藏密碼":"顯示密碼";});</script></html>`, {
-        status, headers: { ...noStore, "Referrer-Policy": "same-origin", "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'` }
+        status, headers: { ...noStore, "Referrer-Policy": "same-origin", "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; manifest-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'` }
     });
 }
 async function key(secret) {
@@ -74,6 +79,8 @@ export async function onRequest(context) {
     const { request, env } = context;
     const url = new URL(request.url);
     if (url.protocol !== "https:") return response("HTTPS required", 403);
+    const installAsset=jtvApp().appPublic(url.pathname,request.method);
+    if (installAsset) return installAsset;
     if (typeof env.PASSWORD !== "string" || env.PASSWORD.length < 16) return response("Jason-TV is not configured", 503);
     const k = await key(env.PASSWORD);
     if (url.pathname === "/_jtv/login") return verifyLogin(request, url, k);
@@ -85,7 +92,8 @@ export async function onRequest(context) {
     if (url.pathname === "/private-watchlist" && request.method === "GET") return privateWatchlist();
     if (url.pathname === "/live" && request.method === "GET") return liveDirectory(url);
     if (url.pathname === "/open-film" && request.method === "GET") return clipPage(url);
-    if (url.pathname === "/" && request.method === "GET") return browseHome();
+    if (url.pathname === "/" && request.method === "GET") return jtvApp().appHome();
+    if (url.pathname === "/search" && request.method === "GET") return jtvApp().appSearch(url);
     if (url.pathname === "/vd-play" && request.method === "GET") return vdPlayer(url,k);
     if (url.pathname === "/vd-search" && request.method === "GET") return vdPage(url);
     if (url.pathname === "/_jtv/vd-meta" && request.method === "GET") return vdRead(url,k);
@@ -242,7 +250,7 @@ async function vdPlayer(url,k){
  const nonce=crypto.randomUUID().replaceAll('-',''); const hls=/\.m3u8$/i.test(new URL(stream).pathname);
  const js='(()=>{const v=document.getElementById("video"), s=document.getElementById("status"), u=v.dataset.stream;const fail=()=>{s.textContent="呢條串流未能播放。請返去揀其他集數或片源。";};v.addEventListener("error",fail);v.addEventListener("canplay",()=>{s.textContent="已載入，可以撳播放。";},{once:true});v.addEventListener("playing",()=>{s.textContent="播放中";});if(v.dataset.hls==="1"&&!v.canPlayType("application/vnd.apple.mpegurl")){if(!window.Hls?.isSupported()){fail();return;}const h=new Hls({enableWorker:false,maxBufferLength:20});h.loadSource(u);h.attachMedia(v);h.on(Hls.Events.ERROR,(_,e)=>{if(e.fatal)fail();});}else{v.src=u;v.load();}})();';
  const css=':root{color-scheme:dark}body{margin:0;background:#15151a;color:#fafafa;font:16px system-ui}main{max-width:980px;margin:auto;padding:20px}h1{margin-bottom:6px;font-size:clamp(24px,5vw,42px)}a{color:#dddfef}video{width:100%;max-height:74vh;aspect-ratio:16/9;background:#050505;border-radius:12px}p{color:#d0d1dc}';
- const text='<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>'+esc(p.title)+'｜Jason-TV</title><style>'+css+'</style><main><a href="/vd-search?'+esc(new URLSearchParams({q:typeof p.q==='string'?p.q:''}).toString())+'">← 返回片源搜尋</a><h1>'+esc(p.title)+'</h1><p>'+esc(p.source)+' · '+esc(p.label)+'</p><video id="video" controls playsinline preload="metadata" crossorigin="anonymous" data-stream="'+esc(stream)+'" data-hls="'+(hls?'1':'0')+'"></video><p id="status" role="status">載入串流中…</p></main><script src="/libs/hls.min.js"></script><script nonce="'+nonce+'">'+js+'</script></html>';
+ const text='<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>'+esc(p.title)+'｜Jason-TV</title><style>'+css+'</style><main><a href="/search?'+esc(new URLSearchParams({q:typeof p.q==='string'?p.q:''}).toString())+'">← 返回搜尋結果</a><h1>'+esc(p.title)+'</h1><p>'+esc(p.source)+' · '+esc(p.label)+'</p><video id="video" controls playsinline preload="metadata" crossorigin="anonymous" data-stream="'+esc(stream)+'" data-hls="'+(hls?'1':'0')+'"></video><p id="status" role="status">載入串流中…</p></main><script src="/libs/hls.min.js"></script><script nonce="'+nonce+'">'+js+'</script></html>';
  return new Response(text,{headers:{...noStore,'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'none'; script-src 'self' 'nonce-"+nonce+"'; style-src 'unsafe-inline'; media-src https: blob:; connect-src https:; frame-ancestors 'none'; base-uri 'none'"}});
 }
 function browseHome(){
@@ -258,7 +266,7 @@ const JTV_OPEN_FILMS={
  elephants:{title:'Elephants Dream',year:'2006',credit:'© Blender Foundation · CC BY 2.5',proof:'https://orange.blender.org/press/',url:'https://archive.org/download/ElephantsDream/ed_1024_512kb.mp4'}
 };
 const JTV_LIVE_CHANNELS=[
- ['nasa','NASA · 國際太空站','太空／地球即時影像','https://esrs.jsc.nasa.gov/ESRS/HDEV/','https://www.youtube.com/embed/ROboUHfPUrU'],
+ ['nasa','NASA · 國際太空站','太空／地球即時影像','https://esrs.jsc.nasa.gov/ESRS/HDEV/',''],
  ['rthk31','港台電視 31','香港／資訊及多元節目','https://www.rthk.hk/tv/dtt31',''],
  ['rthk32','港台電視 32','香港／記者會及資訊','https://www.rthk.hk/tv/dtt32/',''],
  ['nasa-plus','NASA+','太空任務及官方直播時間表','https://www.nasa.gov/live/',''],
@@ -275,13 +283,13 @@ function liveDirectory(url){
  const player=chosen[4]?'<iframe src="'+esc(chosen[4])+'" title="'+esc(chosen[1])+' 官方直播" allow="fullscreen; encrypted-media; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>':'<p>呢個頻道喺官方網站播放。</p>';
  const css=':root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;background:#111114;color:#fff;font:16px system-ui}main{max-width:1120px;margin:auto;padding:20px}a{color:inherit}.grid{display:grid;grid-template-columns:250px 1fr;gap:18px}.channel{display:block;text-decoration:none;padding:11px;border:1px solid #3c3c48;background:#20202a;border-radius:9px;margin:0 0 8px}.channel.selected{border-color:#ff6679;background:#482235}.channel span{display:block;font-size:.8rem;color:#d3d2df;margin-top:4px}iframe{width:100%;border:0;aspect-ratio:16/9;background:#050508;border-radius:12px}.watch{display:inline-block;color:#11121a;background:#ff7388;border-radius:8px;padding:10px 14px;text-decoration:none;font-weight:bold}p{color:#dad9e5;line-height:1.5}@media(max-width:700px){.grid{display:flex;flex-direction:column-reverse}.channel{display:inline-block;margin-right:6px}.grid nav{border-top:1px solid #444;padding-top:10px}}';
  const body='<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>直播選台｜Jason-TV</title><style>'+css+'</style><main><a href="/">← Jason-TV 首頁</a><h1>直播選台</h1><div class="grid"><nav aria-label="直播頻道">'+list+'</nav><article><h2>'+esc(chosen[1])+'</h2>'+player+'<p>直播由原平台提供，可能受播出時間、地區或網絡限制。若畫面未載入，可去官方頁觀看。</p><a class="watch" href="'+esc(chosen[3])+'" target="_blank" rel="noopener noreferrer">去官方頁觀看 ↗</a></article></div></main></html>';
- return new Response(body,{headers:{...noStore,'Referrer-Policy':'strict-origin-when-cross-origin','Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'none'; frame-src https://www.youtube.com; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"}});
+ return new Response(body,{headers:{...noStore,'Referrer-Policy':'strict-origin-when-cross-origin','Content-Type':'text/html; charset=utf-8','Content-Security-Policy':"default-src 'none'; frame-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"}});
 }
 function privateWatchlist() {
  const nonce = crypto.randomUUID().replaceAll("-", "");
  return new Response(`<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>私人片單｜Jason-TV</title>
 <style>:root{color-scheme:dark}body{margin:0;background:#111114;color:#f4f4f5;font:16px system-ui}main{max-width:640px;margin:auto;padding:24px}a{color:#a9d9ff}button,input{font:inherit;padding:10px;border-radius:8px;border:1px solid #71717a;box-sizing:border-box}input{display:block;width:100%;margin:6px 0 14px}button{cursor:pointer;margin:4px}li{margin:12px 0;overflow-wrap:anywhere}iframe{display:block;width:100%;aspect-ratio:16/9;border:0;background:#000}p{line-height:1.55;color:#d4d4d8}</style>
-<main><a href="/">← Jason-TV</a><h1>私人片單</h1><section id="gate"><p>呢頁只供 18 歲或以上人士自用。</p><button type="button" id="enter">我已年滿 18 歲，繼續</button></section><section id="shelf" hidden><p>收藏只留喺而家呢個瀏覽器，唔會上載或者同步。第三方播放器只會喺你撳「站內播放」之後載入，地區、年齡及登入要求由原平台處理。</p><p><a href="https://www.pornhub.com/" target="_blank" rel="noopener noreferrer">到官方平台搵片 ↗</a></p><form id="add"><label for="label">片名（你自訂）</label><input id="label" required maxlength="100"><label for="link">官方影片連結</label><input id="link" type="url" required maxlength="500" placeholder="貼上官方分享或 Embed 連結"><button>加入收藏</button></form><p id="state" role="status"></p><ul id="list"></ul><div id="video"></div></section></main>
+<main><a href="/">← Jason-TV</a><h1>私人片單</h1><section id="gate"><p>呢頁只供 18 歲或以上人士自用。</p><button type="button" id="enter">我已年滿 18 歲，繼續</button></section><section id="shelf" hidden><p>收藏只留喺而家呢個瀏覽器，唔會上載或者同步。影片只喺原平台開啟，唔會喺 Jason-TV 載入外部播放器。地區、年齡、登入或廣告安排由原平台處理。</p><p><a href="https://www.pornhub.com/" target="_blank" rel="noopener noreferrer">到官方平台搵片 ↗</a></p><form id="add"><label for="label">片名（你自訂）</label><input id="label" required maxlength="100"><label for="link">官方影片連結</label><input id="link" type="url" required maxlength="500" placeholder="貼上官方分享或 Embed 連結"><button>加入收藏</button></form><p id="state" role="status"></p><ul id="list"></ul><div id="video"></div></section></main>
 <script nonce="${nonce}">
 const get=id=>document.getElementById(id), storage="jtv.private-watchlist.v1", host="https://www.pornhub.com";
 const watch=id=>host+"/view_video.php?viewkey="+encodeURIComponent(id);
@@ -289,8 +297,8 @@ const safeID=id=>typeof id==="string"&&/^[a-zA-Z0-9_-]{1,64}$/.test(id);
 function fromLink(value){try{const u=new URL(value);if(u.protocol!=="https:"||!["pornhub.com","www.pornhub.com"].includes(u.hostname)||u.username||u.password||u.port)return "";const id=u.pathname==="/view_video.php"?u.searchParams.get("viewkey"):u.pathname.startsWith("/embed/")?u.pathname.slice(7):"";return safeID(id)?id:"";}catch{return "";}}
 let rows=[], persistent=true;
 function save(){try{localStorage.setItem(storage,JSON.stringify(rows));return true;}catch{return false;}}
-function render(){const list=get("list");list.replaceChildren();for(const row of rows){const li=document.createElement("li"), label=document.createElement("span");label.textContent=row.label+" ";li.append(label);const play=document.createElement("button");play.textContent="站內播放";play.addEventListener("click",()=>{const frame=document.createElement("iframe"), close=document.createElement("button");frame.title="官方播放器";frame.referrerPolicy="no-referrer";frame.allow="fullscreen";frame.allowFullscreen=true;frame.sandbox="allow-scripts allow-same-origin allow-presentation";frame.src=host+"/embed/"+encodeURIComponent(row.id);close.textContent="關閉播放器";close.addEventListener("click",()=>{get("video").replaceChildren();play.focus();});get("video").replaceChildren(close,frame);close.focus();get("state").textContent="如果內嵌播唔到，可以撳「原平台」。";});li.append(play);const source=document.createElement("a");source.textContent="原平台 ↗";source.href=watch(row.id);source.target="_blank";source.rel="noopener noreferrer";li.append(source);const del=document.createElement("button");del.textContent="移除";del.addEventListener("click",()=>{rows=rows.filter(item=>item.id!==row.id);get("video").replaceChildren();const ok=save();get("state").textContent=ok?"已移除收藏。":"呢次已移除，但瀏覽器未能更新收藏。";render();get("label").focus();});li.append(del);list.append(li);}}
+function render(){const list=get("list");list.replaceChildren();for(const row of rows){const li=document.createElement("li"), label=document.createElement("span");label.textContent=row.label+" ";li.append(label);const source=document.createElement("a");source.textContent="原平台 ↗";source.href=watch(row.id);source.target="_blank";source.rel="noopener noreferrer";li.append(source);const del=document.createElement("button");del.textContent="移除";del.addEventListener("click",()=>{rows=rows.filter(item=>item.id!==row.id);get("video").replaceChildren();const ok=save();get("state").textContent=ok?"已移除收藏。":"呢次已移除，但瀏覽器未能更新收藏。";render();get("label").focus();});li.append(del);list.append(li);}}
 get("enter").addEventListener("click",()=>{try{const saved=JSON.parse(localStorage.getItem(storage)||"[]");if(Array.isArray(saved))rows=saved.filter(r=>r&&safeID(r.id)&&typeof r.label==="string"&&r.label.length<=100).slice(0,100);}catch{persistent=false;}get("gate").hidden=true;get("shelf").hidden=false;render();get("label").focus();get("state").textContent=!persistent?"瀏覽器未能讀取收藏。":rows.length?"":"未有收藏，可以先貼一條官方影片連結。";});
 get("add").addEventListener("submit",e=>{e.preventDefault();const label=get("label").value.trim(), id=fromLink(get("link").value);if(!id||!label){get("state").textContent="請輸入片名同有效嘅官方影片連結。";return;}if(rows.length>=100&&!rows.some(r=>r.id===id)){get("state").textContent="已達 100 部收藏上限。";return;}rows=[{label,id},...rows.filter(r=>r.id!==id)];const ok=save();get("state").textContent=ok?"已加入呢個瀏覽器嘅收藏。":"暫時已加入；瀏覽器唔允許儲存，離開後唔會保留。";e.target.reset();render();});
-</script></html>`, {headers:{...noStore,"Content-Type":"text/html; charset=utf-8","X-Robots-Tag":"noindex, nofollow","X-Frame-Options":"DENY","Content-Security-Policy":`default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'; frame-src https://www.pornhub.com`}});
+</script></html>`, {headers:{...noStore,"Content-Type":"text/html; charset=utf-8","X-Robots-Tag":"noindex, nofollow","X-Frame-Options":"DENY","Content-Security-Policy":`default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'; frame-src 'none'`}});
 }
